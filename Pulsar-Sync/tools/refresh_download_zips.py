@@ -30,6 +30,9 @@ TARGETS = {
     "Pulsar-Desktop.zip": {
         "resources.neu": REPO / "Pulsar-Windows" / "resources.neu",
         "index.html": REPO / "index.html",
+        "screenshots/fullscreen-ambient.webp": REPO / "screenshots" / "fullscreen-ambient.webp",
+        "screenshots/fullscreen-lyrics.webp": REPO / "screenshots" / "fullscreen-lyrics.webp",
+        "screenshots/library-playlists.webp": REPO / "screenshots" / "library-playlists.webp",
     },
 }
 

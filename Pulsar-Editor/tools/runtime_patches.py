@@ -459,7 +459,7 @@ def apply_editor_runtime_patches(html: str) -> str:
     )
     html = _replace_block(
         html, LYRICSPLUS_BEGIN, LYRICSPLUS_END, LYRICSPLUS_FALLBACK,
-        "    }\n    lyricsData = data;\n    lyricsCurIdx = -1;", insert_before=True,
+        "    if(requestToken!==lyricsRequestToken)return null;\n    lyricsData = data;\n    lyricsCurIdx = -1;", insert_before=True,
     )
     html = _patch_lyrics_methods(html)
     html = _replace_once(

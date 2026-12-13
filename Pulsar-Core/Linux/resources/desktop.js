@@ -13,7 +13,7 @@
   const APP_DIR = (typeof NL_PATH === 'string' && NL_PATH) ? NL_PATH : '.';
   const TMP_FALLBACK = APP_DIR.replace(/[\\/]+$/, '') + '/tmp';
   const AUDIO_RE = /\.(mp3|wav|ogg|oga|m4a|aac|flac|opus|weba|webm)$/i;
-  const MIME = { mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', weba: 'audio/webm', webm: 'audio/webm' };
+  const MIME = { mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', m4a: 'audio/mp4', mp4: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', weba: 'audio/webm', webm: 'audio/webm' };
   const K = { mini: 'pulsarLinuxMini', miniGeo: 'pulsarLinuxMiniGeo', normalGeo: 'pulsarLinuxNormalGeo', onTop: 'pulsarLinuxOnTop', closeToTray: 'pulsarLinuxCloseToTray', notify: 'pulsarLinuxNotify', watchDir: 'pulsarLinuxWatchDir' };
   const MINI = { width: 480, height: 440, minWidth: 360, minHeight: 300 };
   const NORMAL = { width: 1280, height: 840, minWidth: 760, minHeight: 560 };
@@ -301,24 +301,42 @@
     }
   }
   async function makeDownloadOnce(id, mode) {
-    const tools = await getTools();
-    if (!tools.yt) throw new Error('yt-dlp not found');
-    const tmp = await getTmp();
-    const stem = joinPath(tmp, uuid());
-    let format = 'bestaudio/best';
-    let args = '--no-playlist -f ' + shellQuote(format) + ' -o ' + shellQuote(stem + '.%(ext)s');
-    if (mode === 'mp3' && tools.ffmpeg) args = '--no-playlist -f bestaudio/best -x --audio-format mp3 --audio-quality 192K --embed-metadata --embed-thumbnail --ffmpeg-location ' + shellQuote(tools.ffmpeg) + ' -o ' + shellQuote(stem + '.%(ext)s');
-    else if (mode === 'save' && !tools.ffmpeg) args = '--no-playlist -f bestaudio[ext=m4a]/bestaudio/best -o ' + shellQuote(stem + '.%(ext)s');
-    args += ' ' + shellQuote('https://www.youtube.com/watch?v=' + id);
-    await ytdlp(args, 300000);
-    const entries = await Neutralino.filesystem.readDirectory(tmp);
-    const fileName = function (entry) { return String((entry && (entry.entry != null ? entry.entry : entry.name)) || ''); };
-    const hit = (entries || []).find(function (entry) { const n = fileName(entry); return entry && entry.type === 'FILE' && n.indexOf(baseName(stem)) === 0 && /\.(mp3|m4a|webm|opus|ogg)$/i.test(n); });
-    if (!hit) throw new Error('download failed');
-    const name = fileName(hit);
-    return { path: joinPath(tmp, name), name: name, ext: ext(name), mime: MIME[ext(name)] || 'audio/mp4' };
+    let stage = 'resolve yt-dlp';
+    try {
+      const tools = await getTools();
+      if (!tools.yt) throw new Error('yt-dlp not found');
+      stage = 'prepare temporary directory';
+      const tmp = await getTmp();
+      if (typeof tmp !== 'string' || !tmp.trim()) throw new Error('temporary directory path is empty');
+      const stem = joinPath(tmp, uuid());
+      stage = 'check ffmpeg';
+      let format = 'bestaudio/best';
+      let args = '--no-playlist -f ' + shellQuote(format) + ' -o ' + shellQuote(stem + '.%(ext)s');
+      if (mode === 'mp3' && tools.ffmpeg) args = '--no-playlist -f bestaudio/best -x --audio-format mp3 --audio-quality 192K --embed-metadata --embed-thumbnail --ffmpeg-location ' + shellQuote(tools.ffmpeg) + ' -o ' + shellQuote(stem + '.%(ext)s');
+      else if (mode === 'save' && !tools.ffmpeg) args = '--no-playlist -f bestaudio[ext=m4a]/bestaudio/best -o ' + shellQuote(stem + '.%(ext)s');
+      args += ' ' + shellQuote('https://www.youtube.com/watch?v=' + id);
+      stage = 'execute yt-dlp';
+      const result = await ytdlp(args, 300000);
+      stage = 'scan temporary directory';
+      const entries = await Neutralino.filesystem.readDirectory(tmp);
+      const fileName = function (entry) { return String((entry && (entry.entry != null ? entry.entry : entry.name)) || ''); };
+      const hit = (entries || []).find(function (entry) { const n = fileName(entry); return entry && entry.type === 'FILE' && n.indexOf(baseName(stem)) === 0 && /\.(mp3|m4a|mp4|webm|weba|opus|ogg)$/i.test(n); });
+      if (!hit){
+        const detail = [result.stderr, result.raw].join('\n').split(/\r?\n/).map(function (line){ return line.trim(); }).filter(Boolean).slice(-4).join(' ').slice(0, 500);
+        throw new Error(detail || ('yt-dlp returned no audio file (exit code ' + result.code + ')'));
+      }
+      const name = fileName(hit);
+      const outputPath = String(hit.path || joinPath(tmp, name)).trim();
+      if (!outputPath) throw new Error('yt-dlp output entry has no usable path');
+      return { path: outputPath, name: name, ext: ext(name), mime: MIME[ext(name)] || 'audio/mp4' };
+    } catch (error) {
+      const message = String(error && error.message || error);
+      const code = error && error.code ? ' [' + error.code + ']' : '';
+      throw new Error(stage + ': ' + message + code);
+    }
   }
   async function readAndRemove(path) {
+    if (typeof path !== 'string' || !path.trim()) throw new Error('download result did not contain a file path');
     const bytes = await Neutralino.filesystem.readBinaryFile(path);
     try { await Neutralino.filesystem.remove(path); } catch (e) {}
     return bytes;
@@ -360,9 +378,18 @@
     if (path === '/audio' || path === '/mp3') {
       const id = String(url.searchParams.get('id') || '').trim();
       if (!id) return new Response('missing id', { status: 400 });
-      const file = await makeDownload(id, path === '/mp3' ? 'mp3' : 'play');
-      const bytes = await readAndRemove(file.path);
-      return new Response(bytes, { status: 200, headers: { 'Content-Type': file.mime, 'Cache-Control': 'no-store' } });
+      let stage = 'running yt-dlp';
+      try {
+        const file = await makeDownload(id, path === '/mp3' ? 'mp3' : 'play');
+        if (!file || !file.path) throw new Error('yt-dlp returned no output path');
+        stage = 'reading downloaded audio file';
+        const bytes = await readAndRemove(file.path);
+        return new Response(bytes, { status: 200, headers: { 'Content-Type': file.mime, 'Cache-Control': 'no-store' } });
+      } catch (error) {
+        const message = stage + ': ' + String(error && error.message || error);
+        toast(tr('Pobieranie z YouTube nie powiodło się: ') + message);
+        return new Response('desktop download failed: ' + message, { status: 502 });
+      }
     }
     if (path === '/mp3save') {
       const id = String(url.searchParams.get('id') || '').trim();

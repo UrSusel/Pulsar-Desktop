@@ -67,8 +67,15 @@ def check(platform: str) -> None:
             source.find('id="centerSeekRow"', stack_markup),
             f"{platform}: cover art and lyrics are not arranged in a single vertical stack")
     require("body.retro-mode .cover-display-stack > #lyricsBox," in source and
-            "position:static !important;" in source,
-            f"{platform}: retro lyrics can overlay the cover art")
+            "position:static !important;" in source and
+            "align-self:stretch; order:4;" in source and
+            "border:0; border-radius:0; background:transparent;" in source,
+            f"{platform}: lyrics sit below the track metadata without a surrounding panel")
+    require("body.retro-mode .cover-display-stack > .volume-wrap { order:1; }" in source and
+            "body.retro-mode .cover-display-stack > .track-title { position:relative; left:auto !important; order:2;" in source and
+            "body.retro-mode .cover-display-stack > .track-artist { position:relative; left:auto !important; order:3;" in source and
+            "background:rgba(4,15,22,.28); backdrop-filter:blur(3px);" in source,
+            f"{platform}: metadata comes before lyrics and only lyric lines have a light backdrop")
     require("body.retro-mode .cover-display-stack > #coverWrap { position:relative !important;" in source and
             "visibility:visible !important;" in source,
             f"{platform}: cover art can disappear when retro lyrics are enabled")
@@ -97,6 +104,10 @@ def check(platform: str) -> None:
             f"{platform}: retro layout options are not persisted")
     require("body.retro-mode[data-retro-layout=\"compact\"] .library-panel { position:fixed; top:211px;" in source,
             f"{platform}: Compact Retro playlist is not compactly docked under its player")
+    require('body.retro-mode[data-retro-layout="compact"] .bb-right > #settingsBtn { display:grid;position:absolute;' in source,
+            f"{platform}: Compact Retro keeps the settings gear visible despite the dashboard's regular-layout hide rule")
+    require('body.retro-mode:not([data-retro-layout="compact"]) .bb-right > #settingsBtn { display:grid !important; }' in source,
+            f"{platform}: Pulsar Classic keeps the settings gear visible despite the dashboard's regular-layout hide rule")
     require(".bb-left { grid-column:1; grid-row:1; gap:7px; min-width:0; padding-right:114px; }" in source and
             "body.retro-mode[data-retro-layout=\"compact\"] .bb-meta { flex:1 1 0; width:0; min-width:0; }" in source,
             f"{platform}: Compact Retro track title does not reserve space for the top-right buttons")
